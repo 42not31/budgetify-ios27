@@ -181,10 +181,15 @@ struct Home: View {
 
     private func header(top: CGFloat) -> some View {
         let index = pageIDs.firstIndex(of:focus) ?? 0
-        let stopMotion = reduced
+        let stopMotion = reduced || scheme == .light
         let alt = (index % 2 == 1) != seascape
         return ZStack {
             Scenery(coast:alt,shift:Double((index/2)%5)*24,live:page == .wallet)
+                // Stretch only the art. The light card has a positive resting inset.
+                .visualEffect { content, geometry in
+                    let y = geometry.frame(in:.scrollView).minY
+                    return content.scaleEffect(stopMotion ? 1 : 1 + max(y,0) / max(1,geometry.size.height),anchor:.bottom)
+                }
                 .id(index).transition(.opacity)
                 .animation(reduced ? nil : .easeInOut(duration:0.46), value:index)
             LinearGradient(stops:[.init(color:.clear,location:0.65),.init(color:Color(tone:"050B26").opacity(0.7),location:1)], startPoint:.top,endPoint:.bottom)
@@ -226,7 +231,7 @@ struct Home: View {
                         Button("Manage Accounts",systemImage:"slider.horizontal.3") { browse = true }
                     } label: {
                         HStack(spacing:6) {
-                            Text(selected?.name ?? "Total balance").font(.headline).lineLimit(1)
+                            Text(selected?.name ?? "Total balance").font(.headline).lineLimit(1).minimumScaleFactor(0.68)
                             Image(systemName:"chevron.down").font(.caption.bold())
                         }.frame(minHeight:44)
                     }.tint(.white)
@@ -234,7 +239,7 @@ struct Home: View {
                     Button { settings = true } label: {
                         Image(systemName:"gearshape").frame(width:27,height:32)
                     }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Settings")
-                }.padding(.horizontal,20).padding(.top,top+3)
+                }.dynamicTypeSize(...DynamicTypeSize.xxxLarge).padding(.horizontal,20).padding(.top,top+3)
                 Spacer()
                 HStack(spacing:0) {
                     ForEach(EntryMode.allCases) { mode in
@@ -251,10 +256,6 @@ struct Home: View {
         .clipShape(.rect(bottomLeadingRadius:34,bottomTrailingRadius:34))
         .animation(reduced ? nil : .smooth(duration:0.4),value:focus)
         .sensoryFeedback(.selection,trigger:focus)
-        .visualEffect { content, geometry in
-            let y = geometry.frame(in:.scrollView).minY
-            return content.scaleEffect(stopMotion ? 1 : 1 + max(y,0) / max(1,geometry.size.height),anchor:.bottom)
-        }
     }
 
     private func heroAction(_ name: String, _ icon: String, action:@escaping ()->Void) -> some View {
@@ -291,9 +292,15 @@ struct Home: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing:12)) : AnyLayout(HStackLayout(spacing:12))
         return VStack(alignment:.leading,spacing:12) {
             HStack {
-                Text(Date.now.formatted(.dateTime.month(.wide))).font(.title2.bold())
+                Text(Date.now.formatted(.dateTime.month(.wide))).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
-                Button { page = .insights } label: { Label("Insights",systemImage:"chart.pie.fill").font(.subheadline.weight(.semibold)) }
+                Button { page = .insights } label: {
+                    if size.isAccessibilitySize {
+                        Image(systemName:"chart.pie.fill").frame(minWidth:44,minHeight:44)
+                    } else {
+                        Label("Insights",systemImage:"chart.pie.fill").font(.subheadline.weight(.semibold))
+                    }
+                }.accessibilityLabel("Insights")
             }
             layout {
                 ForEach(TransactionType.allCases, id:\.self) { type in
@@ -322,7 +329,15 @@ struct Home: View {
             HStack {
                 Text("Recent activity").font(.title3.bold())
                 Spacer()
-                if !recent.isEmpty { Button("See all") { page = .activity }.font(.subheadline.weight(.semibold)) }
+                if !recent.isEmpty {
+                    Button { page = .activity } label: {
+                        if size.isAccessibilitySize {
+                            Image(systemName:"chevron.forward.circle.fill").frame(minWidth:44,minHeight:44)
+                        } else {
+                            Text("See all").font(.subheadline.weight(.semibold))
+                        }
+                    }.accessibilityLabel("See all activity")
+                }
             }
             if recent.isEmpty {
                 Button { draft = EntryDraft(wallet:focus) } label: {

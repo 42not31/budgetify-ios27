@@ -51,6 +51,10 @@ def run(device):
         sim("install", udid, app, timeout=150)
     print(sim("get_app_container", udid, bundle))
     shot("Fresh")
+    shot("Light", "-previewData","-light")
+    sim("ui", udid, "content_size", "accessibility-extra-large")
+    shot("Large", "-previewData")
+    sim("ui", udid, "content_size", "large")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         # This is a disposable iOS simulator running only the in-memory sample.
         import signal
@@ -83,9 +87,6 @@ def run(device):
     sim("ui", udid, "appearance", "dark")
     shot("Account","-previewData","-account")
     shot("Plans", "-previewData", "-plans")
-    shot("Light", "-previewData","-light")
-    sim("ui", udid, "content_size", "accessibility-extra-large")
-    shot("Large", "-previewData")
 
 devices = json.loads(sim("list", "devices", "available", "-j"))["devices"]
 if os.environ.get("GITHUB_ACTIONS") == "true":
