@@ -24,11 +24,19 @@ def run(device):
         time.sleep(15 if screen in ("Large","Breakdown") else 10)
         os.kill(pid, 0)
         filename = Path("output/preview") / (screen + ".png")
-        sim("io", udid, "screenshot", str(filename))
-        if filename.stat().st_size < 100000:
+        # A first capture can stall while SpringBoard catches up on the runner.
+        for attempt in range(2):
+            try:
+                sim("io", udid, "screenshot", str(filename), timeout=90)
+                if filename.stat().st_size >= 100000:
+                    return
+            except subprocess.TimeoutExpired:
+                if attempt:
+                    raise
+                print("Retrying screenshot for", screen, flush=True)
             time.sleep(12)
             os.kill(pid,0)
-            sim("io", udid, "screenshot", str(filename))
+        raise RuntimeError(f"Screen capture did not finish for {screen}")
     print(sim("bootstatus", udid, "-b", timeout=300)[-600:])
     time.sleep(10)
     try:
@@ -43,13 +51,6 @@ def run(device):
         sim("install", udid, app, timeout=150)
     print(sim("get_app_container", udid, bundle))
     shot("Fresh")
-    shot("Wallet", "-previewData")
-    shot("Breakdown", "-previewData", "-review")
-    shot("Activity", "-previewData", "-activity")
-    shot("Expense", "-previewData", "-expense")
-    sim("ui", udid, "appearance", "dark")
-    shot("Account","-previewData","-account")
-    shot("Plans", "-previewData", "-plans")
     if os.environ.get("GITHUB_ACTIONS") == "true":
         # This is a disposable iOS simulator running only the in-memory sample.
         import signal
@@ -58,10 +59,11 @@ def run(device):
         documents.mkdir(exist_ok=True)
         for marker in (done, entry):
             marker.unlink(missing_ok=True)
-        sim("launch", "--terminate-running-process", udid, bundle, "-previewData", "-tour")
         video = subprocess.Popen(["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "output/preview/Walkthrough.mp4"])
         try:
-            for i in range(90):
+            time.sleep(1)
+            sim("launch", "--terminate-running-process", udid, bundle, "-previewData", "-tour")
+            for i in range(100):
                 time.sleep(1)
                 if done.exists():
                     break
@@ -74,6 +76,13 @@ def run(device):
                     video.terminate()
         assert done.exists() and entry.exists(), "The wallet flow did not finish."
         print("Motion walkthrough passed", entry.read_text(), flush=True)
+    shot("Wallet", "-previewData")
+    shot("Breakdown", "-previewData", "-review")
+    shot("Activity", "-previewData", "-activity")
+    shot("Expense", "-previewData", "-expense")
+    sim("ui", udid, "appearance", "dark")
+    shot("Account","-previewData","-account")
+    shot("Plans", "-previewData", "-plans")
     shot("Light", "-previewData","-light")
     sim("ui", udid, "content_size", "accessibility-extra-large")
     shot("Large", "-previewData")
