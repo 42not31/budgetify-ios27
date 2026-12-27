@@ -1,0 +1,40 @@
+name: Budgetify for iPhone
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Budgetify/**'
+      - 'Wallet.xcodeproj/**'
+      - 'Checks/**'
+      - 'scripts/**'
+permissions:
+  contents: read
+concurrency:
+  group: budgetify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  device:
+    runs-on: xcode-27
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise the ledger and build an unsigned iPhone IPA
+        run: bash scripts/device.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Budgetify-iPhone
+          path: |
+            output/Budgetify.ipa
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+      - name: Check simulator launch
+        run: bash scripts/simulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Simulator
+          path: output/preview
+          if-no-files-found: warn
