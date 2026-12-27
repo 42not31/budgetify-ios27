@@ -2,6 +2,14 @@
 
 A personal, offline ledger for Indian rupees. Built with SwiftUI, SwiftData, Swift Charts and App Intents. The iPhone device target starts at iOS 27.0 to include 27.0.1. The reference layout is iPhone 13 in portrait. The app also adapts to landscape and Dynamic Type.
 
+[Version 2.0.2 and verification](docs/Checks.md) · [Device build](https://github.com/42not31/budgetify-ios27/actions/runs/52076040840)
+
+<img src="docs/Wallet.png" width="30%" alt="Light Wallet overview with the daily spending graph">
+<img src="docs/Breakdown.png" width="30%" alt="Monthly review with the spending chart and category totals">
+<img src="docs/Plans.png" width="30%" alt="Scheduled monthly costs in dark mode">
+
+*Simulator previews use fictional entries. A new installation starts with a zero balance.*
+
 ## Getting started
 
 - Open Wallet and tap Set Up Account to name your bank and set an opening balance. Tap the balance to manage bank, cash and card accounts and their groups.
@@ -24,4 +32,4 @@ The [build workflow](https://github.com/42not31/budgetify-ios27/actions/workflow
 
 ## Design and provenance
 
-The data model, JSON interchange, App Intents and project configuration are adapted from [Wallet](https://github.com/jigsawsaw81-pixel/wallet-budgetify/tree/4d510ec94de1f59959c447350e5c6be08cc799f6). The ledger operations and SwiftUI views were rebuilt for Budgetify. See [checks](docs/Checks.md) for release criteria.
+The data model, JSON interchange, App Intents and project configuration are adapted from [Wallet](https://github.com/jigsawsaw81-pixel/wallet-budgetify/tree/4d510ec94de1f59959c447350e5c6be08cc799f6). The ledger operations and SwiftUI views were rebuilt for Budgetify. See [checks](docs/Checks.md) for the build report.
