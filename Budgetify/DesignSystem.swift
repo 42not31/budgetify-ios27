@@ -2,13 +2,70 @@ import SwiftUI
 
 extension Color {
     init(tone: String) {
-        let n = UInt64(tone.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x177ADD
+        let n = UInt64(tone.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0x526EFF
         self.init(red: Double(n >> 16 & 255)/255, green: Double(n >> 8 & 255)/255, blue: Double(n & 255)/255)
     }
-    static let sea = Color(uiColor: UIColor { t in
-        t.userInterfaceStyle == .dark ? UIColor(red: 0.28, green: 0.89, blue: 0.8, alpha: 1)
-            : UIColor(red: 0, green: 0.41, blue: 0.39, alpha: 1)
-    })
+    static func adaptive(_ day: String, _ night: String) -> Color {
+        let light = UIColor(Color(tone: day)), dark = UIColor(Color(tone: night))
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+    }
+    static let paper = adaptive("F5F6FC","090D1B")
+    static let panel = adaptive("FFFFFF","151B2D")
+    static let sea = adaptive("5140CE","B7A9FF")
+    static let earned = adaptive("007C60","6CE6BD")
+    static let spent = adaptive("BB4930","FFA782")
+    static let glow = adaptive("336CDB","80B8FF")
+    static func token(_ category: BudgetCategory?) -> Color {
+        guard let c = category else { return .sea }
+        switch c.colorHex.uppercased() {
+        case "6D28D9": return .spent
+        case "8B5CF6": return .sea
+        case "00D2C8": return .glow
+        case "A78BFA": return .adaptive("AD6800","FFCE7B")
+        case "EF5350": return .adaptive("BF3168","FF90BC")
+        case "DE6192": return .adaptive("8038C6","DB9DFF")
+        case "10D98A","089481": return .earned
+        default: return Color(tone:c.colorHex)
+        }
+    }
+}
+
+struct Touch: ButtonStyle {
+    var scale: CGFloat = 0.955
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduced ? scale : 1)
+            .opacity(configuration.isPressed ? 0.74 : 1)
+            .animation(reduced ? nil : .spring(duration: 0.24, bounce: 0.31), value: configuration.isPressed)
+    }
+}
+
+struct Arrival: ViewModifier {
+    let step: Int
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var landed = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(landed || reduced ? 1 : 0)
+            .offset(y: landed || reduced ? 0 : 15)
+            .onAppear {
+                withAnimation(reduced ? nil : .spring(duration: 0.46, bounce: 0.14).delay(Double(min(5,step)) * 0.045)) {
+                    landed = true
+                }
+            }
+    }
+}
+
+extension View {
+    func enter(_ step: Int = 0) -> some View { modifier(Arrival(step: step)) }
+    func surface(_ radius: CGFloat = 24, fill: Color = .panel) -> some View {
+        background(fill, in: .rect(cornerRadius: radius))
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.primary.opacity(0.045)) }
+    }
+    func blockSurface() -> some View { padding(17).surface() }
+    func issue(_ value: Binding<String?>) -> some View { modifier(FailureAlert(message: value)) }
+    func backdrop() -> some View { scrollContentBackground(.hidden).background(Color.paper.ignoresSafeArea()) }
 }
 
 struct Amount: View {
@@ -27,7 +84,7 @@ struct Amount: View {
             .monospacedDigit()
             .contentTransition(reduced || hidden ? .identity : .numericText(value: NSDecimalNumber(decimal: value).doubleValue))
             .animation(reduced || hidden ? nil : .snappy(duration: 0.35), value: value)
-            .lineLimit(1).minimumScaleFactor(0.55)
+            .lineLimit(1).minimumScaleFactor(0.48)
             .accessibilityLabel(hidden ? "Amount hidden" : str)
             .privacySensitive()
     }
@@ -36,14 +93,14 @@ struct Amount: View {
 struct Medallion: View {
     let icon: String
     var color: Color = .sea
-    var size: CGFloat = 39
-    @Environment(\.colorScheme) private var scheme
+    var size: CGFloat = 44
     var body: some View {
         Image(systemName: icon)
-            .font(.system(size: size * 0.44, weight: .semibold))
-            .foregroundStyle(color.mix(with: scheme == .light ? .black : .white, by: 0.22))
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(color)
             .frame(width: size, height: size)
-            .background(color.opacity(0.15), in: .circle)
+            .background(color.opacity(0.15).gradient, in: .rect(cornerRadius: size * 0.38))
+            .overlay { RoundedRectangle(cornerRadius:size * 0.38).strokeBorder(color.opacity(0.12)) }
             .accessibilityHidden(true)
     }
 }
@@ -59,81 +116,62 @@ struct MoneyLine: View {
         let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 5)) : AnyLayout(HStackLayout(spacing: 10))
         layout {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
-                if !caption.isEmpty { Text(caption).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
+                Text(title).font(.body.weight(.semibold)).foregroundStyle(.primary).lineLimit(2)
+                if !caption.isEmpty { Text(caption).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Amount(value, plus: plus).font(.body.weight(.semibold)).foregroundStyle(ink).layoutPriority(1)
+            Amount(value, plus: plus).font(.system(.body, design:.rounded, weight:.semibold)).foregroundStyle(ink).layoutPriority(1)
         }
     }
 }
 
-// Curves are drawn once per size or colour change. No idle animation loop.
-struct Fold: View {
-    var hue: Color = .teal
+struct Scenery: View {
+    let coast: Bool
+    var shift: Double = 0
+    var live = true
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("stillSky") private var still = false
+    @State private var shimmer = false
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(tone: "071936"), Color(tone: "09394C"), hue.mix(with: .black, by: 0.39)],
-                           startPoint: .topLeading, endPoint: .bottomTrailing)
-            Canvas { context, size in
-                let w = size.width, h = size.height
-                let colors: [Color] = [.orange, hue, .mint]
-                for k in 0..<3 {
-                    let offset = CGFloat(k) * 0.16
-                    func trace(_ shift: CGFloat) -> Path {
-                        var path = Path()
-                        path.move(to: CGPoint(x: -w * 0.16, y: h * (0.74 + offset + shift)))
-                        path.addCurve(to: CGPoint(x: w * 1.15, y: h * (-0.2 + offset + shift)),
-                                      control1: CGPoint(x: w * 0.74, y: h * (1.10 - offset + shift)),
-                                      control2: CGPoint(x: w * 0.68, y: h * (-0.06 + offset + shift)))
-                        return path
-                    }
-                    var sheet = trace(0)
-                    sheet.addLine(to: CGPoint(x: w * 1.2, y: h * 1.2))
-                    sheet.addLine(to: CGPoint(x: -w * 0.2, y: h * 1.2))
-                    sheet.closeSubpath()
-                    let c = colors[k]
-                    context.fill(sheet, with: .linearGradient(Gradient(colors: [c.opacity(0.03), c.opacity(0.84)]),
-                                                            startPoint: CGPoint(x: w * 0.42, y: h * 0.76),
-                                                            endPoint: CGPoint(x: w, y: 0)))
-                    for line in 0..<22 {
-                        let a = line == 0 ? 0.75 : 0.22 - Double(line) * 0.009
-                        context.stroke(trace(CGFloat(line) * 0.016), with: .color(c.mix(with: .white, by: 0.63).opacity(a)), lineWidth: line == 0 ? 1.1 : 0.55)
-                    }
+        GeometryReader { g in
+            let w = g.size.width, h = g.size.height
+            ZStack {
+                Image(coast ? "Coast" : "Summit").resizable().accessibilityHidden(true)
+                    .frame(width:w, height:h).hueRotation(.degrees(shift))
+                if live && !reduced && !still && phase == .active {
+                    Group {
+                        ForEach(0..<13, id:\.self) { i in
+                            Circle().fill(Color.white)
+                                .frame(width:i % 3 == 0 ? 2.1 : 1.3)
+                                .opacity(shimmer ? 0.16 : 0.86)
+                                .position(x:w * CGFloat((i*37+7)%99)/100, y:h * CGFloat((i*17+3)%40)/100)
+                                .animation(.easeInOut(duration:1.5 + Double(i%4)*0.4).repeatForever().delay(Double(i)*0.17), value:shimmer)
+                        }
+                        ForEach(0..<6, id:\.self) { i in
+                            Capsule().fill(Color.white.opacity(shimmer ? 0.05 : 0.46))
+                                .frame(width: CGFloat(6 + (i*17)%26), height: 1)
+                                .scaleEffect(x:shimmer ? 1.35 : 0.6, y:1)
+                                .position(x:w * ((coast ? 0.28 : 0.73) + CGFloat(i%3-1)*0.025), y:h * (0.725 + CGFloat(i)*0.018))
+                                .animation(.easeInOut(duration:1.1 + Double(i%3)*0.5).repeatForever().delay(Double(i)*0.22), value:shimmer)
+                        }
+                    }.onAppear { shimmer = true }.onDisappear { shimmer = false }
                 }
             }
-            LinearGradient(colors: [.black.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-struct QuickActions: View {
-    let action: (EntryMode) -> Void
-    @Environment(\.dynamicTypeSize) private var size
-    var body: some View {
-        let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 9))
-        GlassEffectContainer(spacing: 8) {
-            layout {
-                ForEach(EntryMode.allCases) { mode in
-                    Button { action(mode) } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: mode.icon).font(.headline.weight(.bold))
-                            Text(mode.rawValue).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.76)
-                        }.frame(maxWidth: .infinity, minHeight: 47)
-                    }
-                    .buttonStyle(.glass)
-                    .accessibilityLabel(mode == .transfer ? "Transfer between accounts" : "Add \(mode.rawValue.lowercased())")
-                }
-            }
-        }
+            .frame(width:w,height:h).clipped()
+        }.allowsHitTesting(false).accessibilityHidden(true)
     }
 }
 
 struct PrivacyButton: View {
     @AppStorage("conceal") private var hidden = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
-        Button(hidden ? "Show amounts" : "Hide amounts", systemImage: hidden ? "eye.slash" : "eye") { hidden.toggle() }
+        Button { withAnimation(reduced ? nil : .smooth(duration:0.22)) { hidden.toggle() } } label: {
+            Image(systemName:hidden ? "eye.slash" : "eye").contentTransition(.symbolEffect(.replace))
+                .frame(width:27,height:32)
+        }.accessibilityLabel(hidden ? "Show amounts" : "Hide amounts")
+            .sensoryFeedback(.selection,trigger:hidden)
     }
 }
 
@@ -141,16 +179,10 @@ struct FailureAlert: ViewModifier {
     @Binding var message: String?
     func body(content: Content) -> some View {
         content.alert("Couldn’t complete that", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK", role: .cancel) {}
+            Button("OK", role: .cancel) { dismissMessage() }
         } message: { Text(message ?? "") }
     }
-}
-
-extension View {
-    func issue(_ value: Binding<String?>) -> some View { modifier(FailureAlert(message: value)) }
-    func blockSurface() -> some View {
-        padding(17).background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 23))
-    }
+    func dismissMessage() { message = nil }
 }
 
 struct FormBar: ToolbarContent {
@@ -159,6 +191,33 @@ struct FormBar: ToolbarContent {
     var save: () -> Void
     var body: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
-        ToolbarItem(placement: .confirmationAction) { Button("Save", systemImage: "checkmark", action: save).disabled(!ready).buttonStyle(.borderedProminent) }
+        ToolbarItem(placement: .confirmationAction) { Button("Save", systemImage: "checkmark", action: save).disabled(!ready).buttonStyle(.glassProminent) }
+    }
+}
+
+struct SwitchRail: View {
+    let titles: [String]
+    @Binding var index: Int
+    var color: Color = .sea
+    @Namespace private var rail
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    var body: some View {
+        HStack(spacing:3) {
+            ForEach(titles.indices, id:\.self) { i in
+                Button {
+                    withAnimation(reduced ? nil : .spring(duration:0.32,bounce:0.18)) { index = i }
+                } label: {
+                    Text(titles[i]).font(.subheadline.weight(.semibold))
+                        .foregroundStyle(index == i ? color : Color.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.68).frame(maxWidth:.infinity,minHeight:39)
+                        .background {
+                            if index == i {
+                                Capsule().fill(color.opacity(0.17)).matchedGeometryEffect(id:"selection",in:rail)
+                            }
+                        }.contentShape(Rectangle())
+                }.buttonStyle(Touch()).accessibilityAddTraits(index == i ? .isSelected : [])
+            }
+        }.padding(4).background(.primary.opacity(0.046),in:.capsule)
+            .sensoryFeedback(.selection,trigger:index)
     }
 }

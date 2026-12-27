@@ -5,21 +5,13 @@ import SwiftData
 struct BudgetifyApp: App {
     @State private var store: BudgetifyStore?
     @State private var failed = false
-    @AppStorage("theme") private var theme = "System"
+    @AppStorage("theme") private var theme = "Dark"
 
     var body: some Scene {
         WindowGroup {
             Group {
                 if let store {
-                    #if targetEnvironment(simulator) && DEBUG
-                    if ProcessInfo.processInfo.arguments.contains("-review") {
-                        NavigationStack { MonthReview() }.environmentObject(store)
-                    } else {
-                        ContentView().environmentObject(store)
-                    }
-                    #else
                     ContentView().environmentObject(store)
-                    #endif
                 } else if failed {
                     ContentUnavailableView {
                         Label("Couldn’t open your wallet", systemImage: "lock.fill")
@@ -32,10 +24,16 @@ struct BudgetifyApp: App {
                     ProgressView().task { load(retry: false) }
                 }
             }
-            .preferredColorScheme(theme == "Dark" ? .dark : theme == "Light" ? .light : nil)
+            .preferredColorScheme(appearance).tint(Color.sea)
         }
     }
 
+    private var appearance:ColorScheme? {
+        #if targetEnvironment(simulator) && DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-light") { return .light }
+        #endif
+        return theme == "Dark" ? .dark : theme == "Light" ? .light : nil
+    }
     private func load(retry: Bool) {
         do {
             #if targetEnvironment(simulator) && DEBUG

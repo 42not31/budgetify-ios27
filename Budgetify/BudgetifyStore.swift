@@ -141,6 +141,12 @@ final class BudgetifyStore: ObservableObject {
     @Published private(set) var revision = 0
     @Published var failure: String?
     @Published var openEntry = false
+    @Published private(set) var receiptID = 0
+    private(set) var receipt = ""
+    func confirm(_ text:String) {
+        receipt = text
+        receiptID += 1
+    }
 
     init(_ container: ModelContainer) throws {
         self.container = container

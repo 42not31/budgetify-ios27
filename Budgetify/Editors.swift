@@ -56,19 +56,37 @@ struct DeleteAction: View {
 struct EntryEditor: View {
     @EnvironmentObject private var store: BudgetifyStore
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.dynamicTypeSize) private var size
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.dynamicTypeSize) private var size
     @AppStorage("lastAccount") private var lastAccount = ""
     @State private var d: EntryDraft
     @State private var failure: String?
     @State private var account: WalletDraft?
+    @State private var more = false
+    @State private var taps = 0
+    @State private var invalid = 0
     @FocusState private var typing: Bool
+    @Namespace private var selected
     init(initial: EntryDraft) { _d = State(initialValue: initial) }
 
-    private var moving: Bool { d.mode == .transfer }
-    private var options: [BudgetCategory] { store.categories.filter { $0.type == (d.mode == .income ? CategoryType.income : .expense) } }
-    private var ready: Bool {
+    private var moving:Bool { d.mode == .transfer }
+    private var accent:Color { moving ? .glow : d.mode == .expense ? .spent : .earned }
+    private var options:[BudgetCategory] {
+        store.categories.filter { $0.type == (d.mode == .income ? CategoryType.income : .expense) }
+    }
+    private var ready:Bool {
         (try? MoneyFormatter.parse(d.amount)) != nil && d.wallet != nil && (!moving || d.destination != nil && d.destination != d.wallet)
+    }
+    private var display:String {
+        let pieces = d.amount.components(separatedBy:".")
+        let n = Decimal(string:pieces.first ?? "") ?? 0
+        let digits = n.formatted(.number.locale(MoneyFormatter.india).precision(.fractionLength(0)))
+        return digits + (pieces.count == 2 ? "." + pieces[1] : "")
+    }
+    private var title:String {
+        if d.editing != nil { return "Save changes" }
+        if d.pending { return "Add pending income" }
+        return moving ? "Transfer money" : d.mode == .income ? "Add income" : "Add expense"
     }
     private func target() {
         if store.wallet(d.destination) == nil || d.wallet == d.destination {
@@ -77,115 +95,247 @@ struct EntryEditor: View {
     }
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if d.editing == nil {
-                    Section {
-                        Picker("Entry type", selection: $d.mode) {
-                            ForEach(EntryMode.allCases) { Text($0.rawValue).tag($0) }
-                        }.pickerStyle(.segmented)
-                    }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                }
-                Section {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text("₹").foregroundStyle(.secondary)
-                        TextField("0", text: $d.amount).keyboardType(.decimalPad).focused($typing)
-                            .accessibilityLabel("Amount in rupees").minimumScaleFactor(0.5)
-                    }
-                    .font(.system(.largeTitle, design: .rounded, weight: .semibold)).padding(.vertical, 5)
-                    if !moving {
-                        TextField(d.mode == .expense ? "What was it for?" : "Who paid you?", text: $d.name)
-                    }
-                    if d.mode == .income {
-                        Toggle("Pending income", isOn: $d.pending)
-                    }
-                } footer: {
-                    if !d.amount.isEmpty && (try? MoneyFormatter.parse(d.amount)) == nil {
-                        Text("Enter an amount above ₹0 with up to two decimal places.")
-                    } else if d.mode == .income && d.pending { Text("Your balance changes when you mark it received.") }
-                }
-                if !moving { categoryStrip }
-                Section {
-                    AccountPicker(label: moving ? "From" : "Account", selection: $d.wallet)
-                    if moving {
-                        if store.wallets.count < 2 {
-                            Button("Add a Second Account", systemImage: "plus.circle") { account = WalletDraft() }
-                        } else { AccountPicker(label: "To", selection: $d.destination, excluding: d.wallet) }
-                    }
-                    DatePicker("Date", selection: $d.date, in: ...Date.now)
-                } footer: {
-                    if let wallet = store.wallet(d.wallet) {
-                        HStack { Text("Available"); Amount(store.balance(for: wallet)) }
-                    }
-                }
-                Section {
-                    if !moving { TextField("Payment method (optional)", text: $d.method) }
-                    TextField("Notes (optional)", text: $d.notes, axis: .vertical).lineLimit(1...4)
-                }
-                if let key = d.editing {
-                    Section {
-                        if let row = store.transactions.first(where: { $0.id == key }), row.status == .pending {
-                            Button("Mark Received Today", systemImage: "checkmark.circle") {
-                                d.pending = false; d.date = .now
-                                save()
+        GeometryReader { g in
+            let keyHeight = min(67, max(49, (g.size.height - 417)/4))
+            ScrollView {
+                VStack(spacing:16) {
+                    HStack(spacing:12) {
+                        Button { dismiss() } label: { Image(systemName:"xmark").frame(width:26,height:32) }
+                            .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Close")
+                        if d.editing == nil {
+                            SwitchRail(titles:["Expense","Income","Move"], index:Binding(get:{
+                                EntryMode.allCases.firstIndex(of:d.mode) ?? 0
+                            },set:{ i in d.mode = EntryMode.allCases[i] }),color:accent)
+                        } else {
+                            Text("Edit \(d.mode.rawValue.lowercased())").font(.title3.bold()).frame(maxWidth:.infinity)
+                            DeleteAction(title:"Delete",detail:moving ? "Both sides of the transfer will be removed." : "This entry will be removed from your account.") {
+                                do {
+                                    if let row = store.transactions.first(where: { $0.id == d.editing }) { try store.remove(row) }
+                                    dismiss()
+                                } catch { failure = error.localizedDescription }
                             }
                         }
-                        DeleteAction(title: moving ? "Delete Transfer" : "Delete Entry", detail: moving ? "Both accounts will be updated." : "This will update your account balance.") {
-                            do {
-                                if let row = store.transactions.first(where: { $0.id == key }) { try store.remove(row) }
-                                dismiss()
-                            } catch { failure = error.localizedDescription }
+                    }
+                    VStack(spacing:4) {
+                        HStack(alignment:.firstTextBaseline,spacing:5) {
+                            Text("₹").font(.system(size:32,weight:.medium,design:.rounded)).foregroundStyle(accent)
+                            Text(verbatim:display).font(.system(size:56,weight:.semibold,design:.rounded))
+                                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.35)
+                                .contentTransition(reduced ? .identity : .numericText())
+                                .animation(reduced ? nil : .snappy(duration:0.19),value:d.amount)
+                        }.frame(maxWidth:.infinity,minHeight:68)
+                            .accessibilityElement(children:.ignore).accessibilityLabel("Amount, \(display) rupees")
+                            .contextMenu {
+                                Button("Clear amount",systemImage:"xmark.circle") { d.amount = "" }
+                                Button("Paste amount",systemImage:"doc.on.clipboard") {
+                                    if let text = UIPasteboard.general.string, let amount = try? MoneyFormatter.parse(text) {
+                                        d.amount = MoneyFormatter.raw(amount)
+                                    } else { failure = "Copy a valid amount first." }
+                                }
+                            }
+                        if !moving {
+                            TextField(d.mode == .income ? "Who paid you?" : "What was it for?",text:$d.name)
+                                .multilineTextAlignment(.center).font(.headline).submitLabel(.done).focused($typing)
+                                .frame(minHeight:34)
+                        } else if let wallet = store.wallet(d.wallet) {
+                            HStack { Text("Available"); Amount(store.balance(for:wallet)) }.font(.subheadline).foregroundStyle(.secondary)
                         }
+                    }.enter()
+                    if moving { transferLine.enter(1) }
+                    else { categoryStrip.enter(1) }
+                    optionsLine
+                    if more {
+                        extra.transition(reduced ? .identity : .move(edge:.top).combined(with:.opacity))
+                    }
+                    if !typing {
+                        keypad(keyHeight).enter(2)
+                    }
+                    if let key = d.editing,store.transactions.first(where: { $0.id == key })?.status == .pending {
+                        Button("Mark received today",systemImage:"checkmark.circle") { d.pending = false; d.date = .now; save() }
+                            .font(.headline).frame(minHeight:44)
+                    }
+                }.padding(.horizontal,18).padding(.top,21).padding(.bottom,10)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge:.bottom,spacing:0) {
+                if typing {
+                    HStack { Spacer(); Button("Done") { typing = false }.font(.headline).padding() }.background(.bar)
+                } else {
+                    Button(action:save) {
+                        HStack {
+                            Image(systemName:ready ? "checkmark.circle.fill" : d.mode.icon)
+                                .contentTransition(.symbolEffect(.replace))
+                            Text(title)
+                        }.font(.headline).frame(maxWidth:.infinity,minHeight:39)
+                    }.buttonStyle(.glassProminent).controlSize(.large)
+                        .tint(accent).disabled(!ready).padding(.horizontal,18).padding(.vertical,8)
+                        .background(Color.paper)
+                }
+            }
+        }
+        .background(RadialGradient(colors:[accent.opacity(0.15),Color.paper],center:.top,startRadius:0,endRadius:440).ignoresSafeArea())
+        .presentationDragIndicator(.visible)
+        .animation(reduced ? nil : .smooth(duration:0.27),value:d.mode)
+        .animation(reduced ? nil : .smooth(duration:0.25),value:typing)
+        .sensoryFeedback(.selection,trigger:d.category)
+        .sensoryFeedback(.warning,trigger:invalid)
+        .onChange(of:d.mode) { _,_ in d.category = nil; d.pending = false; target() }
+        .onChange(of:d.wallet) { _,_ in target() }
+        .onAppear {
+            if d.wallet == nil { d.wallet = store.wallet(UUID(uuidString:lastAccount))?.id ?? store.wallets.first?.id }
+            target()
+        }
+        .issue($failure)
+        .sheet(item:$account,onDismiss:target) { AccountEditor(initial:$0) }
+    }
+
+    private var categoryStrip: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing:7) {
+                    ForEach(options) { cat in
+                        let on = d.category == cat.id
+                        let color = Color.token(cat)
+                        Button {
+                            withAnimation(reduced ? nil : .spring(duration:0.34,bounce:0.22)) {
+                                d.category = on ? nil : cat.id
+                                reader.scrollTo(cat.id,anchor:.center)
+                            }
+                        } label: {
+                            VStack(spacing:7) {
+                                Image(systemName:cat.symbol).font(.system(size:21,weight:.semibold))
+                                    .symbolEffect(.bounce,value:on)
+                                    .foregroundStyle(on ? Color.paper : color)
+                                    .frame(width:46,height:46)
+                                    .background {
+                                        if on { Circle().fill(color).matchedGeometryEffect(id:"choice",in:selected) }
+                                        else { Circle().fill(color.opacity(0.13)) }
+                                    }
+                                Text(cat.name).font(.caption.weight(.medium)).lineLimit(1)
+                                    .foregroundStyle(on ? color : Color.primary)
+                            }.frame(minWidth:66,minHeight:78)
+                        }.id(cat.id).buttonStyle(Touch(scale:0.88)).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }.padding(.horizontal,3)
+            }.scrollIndicators(.hidden)
+                .onAppear { if let key = d.category { reader.scrollTo(key,anchor:.center) } }
+        }
+    }
+
+    private func choose(_ id:Binding<UUID?>,to:Bool = false) -> some View {
+        let current = store.wallet(id.wrappedValue)
+        return Menu {
+            ForEach(store.groups) { group in
+                Section(group.label) {
+                    ForEach(store.wallets.filter { $0.groupID == group.id && (!to || $0.id != d.wallet) }) { w in
+                        Button(w.name,systemImage:w.symbol) { id.wrappedValue = w.id }
                     }
                 }
             }
-            .navigationTitle(d.editing == nil ? "New entry" : "Edit \(d.mode.rawValue.lowercased())")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { FormBar(ready: ready, save: save) }
-            .scrollDismissesKeyboard(.interactively)
-            .onChange(of: d.mode) { _, _ in d.category = nil; d.pending = false; target() }
-            .onChange(of: d.wallet) { _, _ in target() }
-            .onAppear {
-                if d.wallet == nil { d.wallet = store.wallet(UUID(uuidString: lastAccount))?.id ?? store.wallets.first?.id }
-                target()
-                if d.editing == nil && d.amount.isEmpty { typing = true }
-            }
-            .issue($failure)
-            .sheet(item: $account, onDismiss: target) { AccountEditor(initial: $0) }
+            Button("New account",systemImage:"plus") { account = WalletDraft() }
+        } label: {
+            HStack(spacing:6) {
+                Image(systemName:current?.symbol ?? "plus.circle").foregroundStyle(accent)
+                Text(current?.name ?? "Account").lineLimit(1).minimumScaleFactor(0.7)
+                Image(systemName:"chevron.down").font(.caption2)
+            }.font(.subheadline.weight(.medium)).foregroundStyle(.primary).padding(.horizontal,12).frame(minHeight:44).surface(21)
         }
     }
 
-    var categoryStrip: some View {
-        Section("Category") {
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(options) { cat in
-                        let selected = d.category == cat.id
-                        Button {
-                            withAnimation(reduced ? nil : .snappy) { d.category = selected ? nil : cat.id }
-                        } label: {
-                            VStack(spacing: 5) {
-                                Medallion(icon: cat.symbol, color: Color(tone: cat.colorHex), size: 42)
-                                    .overlay {
-                                        if selected { Circle().stroke(Color.sea, lineWidth: 2) }
-                                    }
-                                Text(cat.name).font(.caption.weight(selected ? .bold : .regular)).lineLimit(2)
-                                    .frame(minWidth: 62, maxWidth: size.isAccessibilitySize ? 170 : 98)
-                            }.padding(.vertical, 4).contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    @State private var flips = 0
+    private var transferLine: some View {
+        HStack(spacing:7) {
+            choose($d.wallet)
+            if store.wallets.count > 1 {
+                Button {
+                    withAnimation(reduced ? nil : .spring(duration:0.35)) {
+                        let temp = d.wallet; d.wallet = d.destination; d.destination = temp; flips += 1
                     }
-                }.scrollTargetLayout()
-            }.scrollIndicators(.hidden).defaultScrollAnchor(.leading)
-            if let current = store.category(d.category) {
-                LabeledContent("Selected", value: current.name)
+                } label: {
+                    Image(systemName:"arrow.left.arrow.right").rotationEffect(.degrees(reduced ? 0 : Double(flips)*180))
+                        .frame(width:44,height:44)
+                }.accessibilityLabel("Reverse transfer").sensoryFeedback(.selection,trigger:flips)
+                choose($d.destination,to:true)
+            } else {
+                Button("Add account",systemImage:"plus.circle") { account = WalletDraft() }.font(.subheadline.bold())
             }
+        }.frame(minHeight:70)
+    }
+
+    private var optionsLine: some View {
+        HStack(spacing:9) {
+            if !moving { choose($d.wallet) }
+            if d.mode == .income {
+                Button {
+                    withAnimation(reduced ? nil : .snappy) { d.pending.toggle() }
+                } label: {
+                    Label(d.pending ? "Pending" : "Received",systemImage:d.pending ? "clock.fill" : "checkmark.circle.fill")
+                        .font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.74)
+                        .frame(minHeight:44).padding(.horizontal,9).surface(21)
+                }.foregroundStyle(d.pending ? Color.spent : Color.earned)
+            }
+            if d.mode != .income {
+                Text(Calendar.current.isDateInToday(d.date) ? "Today" : d.date.formatted(.dateTime.month(.abbreviated).day()))
+                    .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength:0)
+            Button {
+                withAnimation(reduced ? nil : .snappy) { more.toggle() }
+                if !more { typing = false }
+            } label: {
+                Image(systemName:more ? "chevron.up" : "slider.horizontal.3")
+                    .contentTransition(.symbolEffect(.replace)).frame(width:45,height:44).surface(21)
+            }.buttonStyle(Touch()).accessibilityLabel("Date, method and notes").accessibilityValue(more ? "Expanded" : "Collapsed")
         }
     }
 
+    private var extra: some View {
+        VStack(spacing:14) {
+            DatePicker("Date",selection:$d.date,in:...Date.now)
+            if !moving {
+                Divider()
+                TextField("Payment method",text:$d.method).focused($typing)
+            }
+            Divider()
+            TextField("Notes",text:$d.notes,axis:.vertical).lineLimit(1...4).focused($typing)
+        }.blockSurface()
+    }
+    private func keypad(_ height:CGFloat) -> some View {
+        Grid(horizontalSpacing:9,verticalSpacing:8) {
+            ForEach(0..<4,id:\.self) { row in
+                GridRow {
+                    ForEach(0..<3,id:\.self) { col in
+                        let key = ["1","2","3","4","5","6","7","8","9",".","0","⌫"][row*3+col]
+                        Button { keyPress(key) } label: {
+                            Group {
+                                if key == "⌫" { Image(systemName:"delete.left").font(.title2) }
+                                else { Text(key).font(.system(size:28,weight:.medium,design:.rounded)) }
+                            }.frame(maxWidth:.infinity,minHeight:height).surface(19)
+                        }.buttonStyle(Touch(scale:0.87)).accessibilityLabel(key == "⌫" ? "Delete last digit" : key)
+                    }
+                }
+            }
+        }.sensoryFeedback(.impact(weight:.light,intensity:0.45),trigger:taps)
+    }
+    private func keyPress(_ key:String) {
+        if key == "⌫" {
+            if !d.amount.isEmpty { d.amount.removeLast() }
+        } else if key == "." {
+            guard !d.amount.contains(".") else { invalid += 1; return }
+            d.amount = d.amount.isEmpty ? "0." : d.amount + "."
+        } else {
+            let parts = d.amount.components(separatedBy:".")
+            if parts.last!.count >= (parts.count > 1 ? 2 : 15) { invalid += 1; return }
+            d.amount = (d.amount == "0" ? "" : d.amount) + key
+        }
+        taps += 1
+    }
     private func save() {
+        guard ready else { invalid += 1; return }
         do {
             try store.save(d)
             if let id = d.wallet { lastAccount = id.uuidString }
+            store.confirm(d.editing != nil ? "Changes saved" : moving ? "Transfer saved" : d.pending ? "Pending income saved" : "\(d.mode.rawValue) saved")
             dismiss()
         } catch { failure = error.localizedDescription }
     }
@@ -219,6 +369,16 @@ struct AccountEditor: View {
     var body: some View {
         NavigationStack {
             Form {
+                HStack {
+                    VStack(alignment:.leading,spacing:8) {
+                        Label(d.name.isEmpty ? d.kind.title : d.name,systemImage:d.kind == .card ? "creditcard.fill" : d.kind == .bank ? "building.columns.fill" : "banknote.fill").font(.subheadline.bold())
+                        Amount((try? MoneyFormatter.parse(d.opening,allowZero:true)) ?? 0).font(.system(.title,design:.rounded,weight:.bold))
+                    }
+                    Spacer()
+                    Circle().fill(Color(tone:d.color)).frame(width:14,height:14).overlay { Circle().stroke(.white,lineWidth:2) }
+                }.foregroundStyle(.white).padding(21).frame(minHeight:132)
+                .background { Scenery(coast:d.kind == .bank,live:false).overlay(.black.opacity(0.33)) }
+                .clipShape(.rect(cornerRadius:24)).listRowBackground(Color.clear).listRowInsets(EdgeInsets()).enter()
                 Section {
                     TextField("Account name", text: $d.name)
                     Picker("Type", selection: $d.kind) { ForEach(WalletKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
@@ -243,6 +403,7 @@ struct AccountEditor: View {
                 }
             }
             .onAppear { if d.group == nil { d.group = store.groups.first?.id } }
+            .backdrop()
             .navigationTitle(d.editing == nil ? "New account" : "Edit account").navigationBarTitleDisplayMode(.inline)
             .toolbar { FormBar(ready: !d.name.clean.isEmpty, save: save) }
             .sheet(item: $label) { LabelEditor(initial: $0) }
@@ -254,6 +415,7 @@ struct AccountEditor: View {
         do {
             let value = try MoneyFormatter.parse(d.opening.clean.isEmpty ? "0" : d.opening, allowZero: true)
             try store.saveWallet(id: d.editing, name: d.name, opening: value, kind: d.kind, group: d.group, color: d.color)
+            store.confirm("Account saved")
             dismiss()
         } catch { failure = error.localizedDescription }
     }
@@ -356,10 +518,11 @@ struct PlanEditor: View {
             }
             .onAppear { if d.wallet == nil { d.wallet = store.wallets.first?.id }; if d.category == nil { pickDefault() } }
             .onChange(of: d.style) { _, _ in pickDefault() }
+            .backdrop()
             .navigationTitle(d.editing == nil ? "New plan" : "Edit plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { FormBar(ready: !d.name.clean.isEmpty && !d.amount.clean.isEmpty) {
-                do { try store.savePlan(d); dismiss() } catch { failure = error.localizedDescription }
+                do { try store.savePlan(d); store.confirm("Plan saved"); dismiss() } catch { failure = error.localizedDescription }
             } }.issue($failure)
         }
     }

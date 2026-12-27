@@ -15,11 +15,18 @@ struct Accounts: View {
                         NavigationLink {
                             AccountDetail(id: item.id)
                         } label: {
-                            HStack {
-                                Medallion(icon: item.symbol, color: Color(tone: item.colorHex))
-                                MoneyLine(title: item.name, caption: item.kind.title, value: store.balance(for: item))
-                            }.padding(.vertical, 5)
-                        }
+                            VStack(alignment:.leading,spacing:25) {
+                                HStack {
+                                    Label(item.name,systemImage:item.symbol).font(.headline)
+                                    Spacer()
+                                    Text(item.kind.title).font(.caption.bold())
+                                }
+                                Amount(store.balance(for:item)).font(.system(.title,design:.rounded,weight:.bold))
+                            }.foregroundStyle(.white).padding(19).frame(maxWidth:.infinity,alignment:.leading)
+                                .background { Scenery(coast:item.kind == .bank,live:false).overlay(.black.opacity(0.36)) }
+                                .overlay(alignment:.bottomTrailing) { Circle().fill(Color(tone:item.colorHex)).frame(width:12,height:12).overlay { Circle().stroke(.white,lineWidth:1.3) }.padding(22) }
+                                .clipShape(.rect(cornerRadius:22)).enter()
+                        }.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top:6,leading:0,bottom:6,trailing:2))
                         .swipeActions { Button("Edit", systemImage: "pencil") { form = WalletDraft(item) }.tint(.blue) }
                     }
                     if accounts.isEmpty { Button("Add Account", systemImage: "plus") { form = WalletDraft(group: group.id) } }
@@ -36,7 +43,7 @@ struct Accounts: View {
                 }
             }
         }
-        .navigationTitle("Accounts")
+        .backdrop().navigationTitle("Accounts")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -64,10 +71,19 @@ struct AccountDetail: View {
                         VStack(alignment: .leading, spacing: 14) {
                             Label(item.name, systemImage: item.symbol).font(.headline)
                             Amount(store.balance(for: item)).font(.largeTitle.bold())
-                            QuickActions { mode in draft = EntryDraft(mode: mode, wallet: id) }
+                            HStack {
+                                ForEach(EntryMode.allCases) { mode in
+                                    Button { draft = EntryDraft(mode:mode,wallet:id) } label: {
+                                        VStack(spacing:5) {
+                                            Image(systemName:mode.icon).font(.title3)
+                                            Text(mode.rawValue).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                                        }.frame(maxWidth:.infinity,minHeight:45)
+                                    }.buttonStyle(.glass)
+                                }
+                            }
                         }
                         .padding(18).foregroundStyle(.white).environment(\.colorScheme, .dark)
-                        .background { Fold(hue: Color(tone: item.colorHex)) }
+                        .background { Scenery(coast:item.kind == .bank).overlay(.black.opacity(0.35)) }
                         .listRowInsets(EdgeInsets())
                     }
                     Section("Activity") {
@@ -76,7 +92,7 @@ struct AccountDetail: View {
                         ForEach(rows) { row in RowButton(row: row, draft: $draft) }
                     }
                 }
-                .navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
+                .backdrop().navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("Edit") { form = WalletDraft(item) } }
             } else { Color.clear }
         }
@@ -87,74 +103,152 @@ struct AccountDetail: View {
 
 struct Plans: View {
     @EnvironmentObject private var store: BudgetifyStore
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var form: PlanDraft?
     @State private var entry: EntryDraft?
+    @State private var open = false
+    @State private var selection:Int?
+    @State private var picked = 0
     @AppStorage("conceal") private var concealed = false
+    private var active:[RecurringPayment] { store.recurringPayments.filter(\.isActive) }
+    private var days:[Date] {
+        (0..<31).compactMap { Calendar.current.date(byAdding:.day,value:$0,to:Calendar.current.startOfDay(for:.now)) }
+    }
+    private var scheduled:Decimal { active.reduce(Decimal.zero) { $0 + $1.amount } }
+
     var body: some View {
         List {
-            Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Monthly commitments").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-                    Amount(store.commitments).font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    if !concealed && store.commitments > 0 {
-                        let scheduled = store.recurringPayments.filter(\.isActive).reduce(Decimal.zero) { $0 + $1.amount }
-                        let share = NSDecimalNumber(decimal: scheduled / store.commitments).doubleValue
-                        GeometryReader { proxy in
-                            Capsule().fill(Color.orange).overlay(alignment: .leading) {
-                                Capsule().fill(Color.sea).frame(width: proxy.size.width * min(1, max(0, share)))
-                            }
-                        }.frame(height: 9).accessibilityHidden(true)
-                        HStack {
-                            Label("Scheduled", systemImage: "circle.fill").foregroundStyle(Color.sea)
-                            Spacer()
-                            Label("Fixed", systemImage: "square.fill").foregroundStyle(share < 1 ? Color.orange : Color.secondary)
-                        }.font(.caption)
-                    }
-                }.padding(.vertical, 8)
-                DisclosureGroup {
-                    LabeledContent("Balance") { Amount(store.grandTotal) }
-                    LabeledContent("Pending income") { Amount(store.pendingIncome, plus: true) }
-                    LabeledContent("One month of plans") { Amount(-store.commitments) }
-                    Text("An estimate from today’s balance, all pending income and one full month of active plans. Daily and weekly costs use 365 days and 52 weeks per year. Paid expenses aren’t matched to plans.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } label: { LabeledContent("Forecast") { Amount(store.forecast) } }
-            }
+            VStack(alignment:.leading,spacing:19) {
+                forecast.enter()
+                if !active.isEmpty { calendar.enter(1) }
+            }.listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
             if store.recurringPayments.isEmpty && store.fixedExpenses.isEmpty {
-                ContentUnavailableView {
-                    Label("Plan ahead", systemImage: "calendar.badge.plus")
-                } description: {
-                    Text("Keep track of subscriptions, EMIs and regular expenses.")
-                } actions: { Button("Add a Plan") { form = PlanDraft() }.buttonStyle(.glassProminent) }
-                    .listRowBackground(Color.clear)
-            }
-            if !store.recurringPayments.isEmpty {
-                Section("Monthly schedule") {
-                    ForEach(store.recurringPayments) { item in
-                        let d = PlanDraft(editing: item.id, style: item.kind == .emi ? .emi : .subscription, name: item.name,
-                                          amount: MoneyFormatter.raw(item.amount), wallet: item.walletID, category: item.categoryID,
-                                          day: item.dayOfMonth, active: item.isActive)
-                        planRow(d, value: item.amount, due: item.nextDue(), caption: item.kind.title)
+                VStack(alignment:.leading,spacing:16) {
+                    Text("What do you pay regularly?").font(.title3.bold())
+                    ForEach(PlanDraft.Style.allCases,id:\.self) { style in
+                        Button { form = PlanDraft(style:style) } label: {
+                            HStack(spacing:13) {
+                                Medallion(icon:style == .emi ? "creditcard.fill" : style == .fixed ? "house.fill" : "repeat",color:style == .emi ? .glow : style == .fixed ? .earned : .spent)
+                                VStack(alignment:.leading,spacing:3) {
+                                    Text(style == .fixed ? "Fixed expense" : style.rawValue).font(.headline)
+                                    Text(style == .emi ? "Loan or instalment" : style == .fixed ? "Rent, insurance or daily costs" : "Streaming, apps or services").font(.footnote).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName:"plus.circle.fill").foregroundStyle(.secondary).font(.title2)
+                            }.contentShape(Rectangle())
+                        }.buttonStyle(Touch())
+                    }
+                }.padding(.vertical,12).enter(2).listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            } else {
+                if !store.recurringPayments.isEmpty {
+                    Section {
+                        let filtered = store.recurringPayments.filter { item in
+                            guard let selection, days.indices.contains(selection) else { return true }
+                            return item.isActive && Calendar.current.isDate(item.nextDue(),inSameDayAs:days[selection])
+                        }
+                        if filtered.isEmpty {
+                            Button("Nothing due. Show all plans") { selection = nil }
+                        }
+                        ForEach(filtered) { item in
+                            let d = PlanDraft(editing:item.id,style:item.kind == .emi ? .emi : .subscription,name:item.name,amount:MoneyFormatter.raw(item.amount),wallet:item.walletID,category:item.categoryID,day:item.dayOfMonth,active:item.isActive)
+                            planRow(d,value:item.amount,due:item.nextDue(),caption:item.kind.title)
+                        }.listRowBackground(Color.panel)
+                    } header: {
+                        Text(selection == nil ? "Monthly schedule" : "Selected day").font(.headline)
+                    } footer: {
+                        Text("Hold a plan to record a payment. Swipe to pause it.").font(.footnote)
+                    }
+                }
+                if !store.fixedExpenses.isEmpty && selection == nil {
+                    Section("Fixed expenses") {
+                        ForEach(store.fixedExpenses) { item in
+                            let d = PlanDraft(editing:item.id,style:.fixed,name:item.name,amount:MoneyFormatter.raw(item.amount),wallet:item.walletID,category:item.categoryID,frequency:item.frequency,active:item.isActive)
+                            planRow(d,value:item.amount,due:nil,caption:item.frequency.title)
+                        }.listRowBackground(Color.panel)
                     }
                 }
             }
-            if !store.fixedExpenses.isEmpty {
-                Section("Fixed expenses") {
-                    ForEach(store.fixedExpenses) { item in
-                        let d = PlanDraft(editing: item.id, style: .fixed, name: item.name, amount: MoneyFormatter.raw(item.amount),
-                                          wallet: item.walletID, category: item.categoryID, frequency: item.frequency, active: item.isActive)
-                        planRow(d, value: item.amount, due: nil, caption: item.frequency.title)
-                    }
-                }
+        }.backdrop()
+            .navigationTitle("Plans")
+            .toolbar {
+                ToolbarItem(placement:.topBarTrailing) { Button("Add a plan",systemImage:"plus") { form = PlanDraft() } }
             }
-        }
-        .navigationTitle("Plans")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { Button("Add a plan", systemImage: "plus") { form = PlanDraft() } }
-        }
-        .sheet(item: $form) { PlanEditor(initial: $0) }
-        .sheet(item: $entry) { EntryEditor(initial: $0) }
+            .sheet(item:$form) { PlanEditor(initial:$0) }
+            .sheet(item:$entry) { EntryEditor(initial:$0) }
+            .sensoryFeedback(.selection,trigger:selection)
+            .onChange(of:store.revision) { _,_ in selection = nil }
     }
 
+    private var forecast:some View {
+        VStack(alignment:.leading,spacing:15) {
+            Button {
+                withAnimation(reduced ? nil : .spring(duration:0.42,bounce:0.12)) { open.toggle() }
+            } label: {
+                HStack(spacing:10) {
+                    VStack(alignment:.leading,spacing:6) {
+                        Text("Monthly commitments").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                        Amount(store.commitments).font(.system(.largeTitle,design:.rounded,weight:.bold))
+                    }
+                    Spacer(minLength:0)
+                    Image(systemName:"chevron.down").font(.headline).rotationEffect(.degrees(open ? 180 : 0))
+                        .frame(width:42,height:42).background(.white.opacity(0.16),in:.circle)
+                }.contentShape(Rectangle())
+            }.buttonStyle(Touch())
+            if !concealed && store.commitments > 0 {
+                let share = min(1,max(0,NSDecimalNumber(decimal:scheduled/store.commitments).doubleValue))
+                GeometryReader { g in
+                    Capsule().fill(Color(tone:"FFB18E")).overlay(alignment:.leading) {
+                        Capsule().fill(Color(tone:"82E9D6")).frame(width:g.size.width*share)
+                    }
+                }.frame(height:7)
+            }
+            if open {
+                Group {
+                    LabeledContent("Scheduled") { Amount(scheduled) }
+                    LabeledContent("Other monthly costs") { Amount(store.commitments - scheduled) }
+                    LabeledContent("Balance") { Amount(store.grandTotal) }
+                    LabeledContent("Pending income") { Amount(store.pendingIncome,plus:true) }
+                    Text("Estimate includes pending income and one full month of active plans, even if already paid. Daily and weekly costs use 365 days and 52 weeks per year.").font(.caption).foregroundStyle(.secondary)
+                }.font(.subheadline)
+            }
+            Divider()
+            LabeledContent("After plans") { Amount(store.forecast).bold() }.font(.subheadline.weight(.medium))
+        }
+        .foregroundStyle(.white).environment(\.colorScheme,.dark).padding(21)
+        .background {
+            Scenery(coast:true,live:false).overlay(Color(tone:"071330").opacity(0.58))
+        }.clipShape(.rect(cornerRadius:28))
+        .sensoryFeedback(.selection,trigger:open)
+    }
+
+    private var calendar:some View {
+        VStack(spacing:8) {
+            HStack {
+                Text("Next 31 days").font(.headline)
+                Spacer()
+                if selection != nil { Button("Show all") { selection = nil }.font(.subheadline) }
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing:7) {
+                    ForEach(Array(days.enumerated()),id:\.offset) { i,date in
+                        let due = active.contains { Calendar.current.isDate($0.nextDue(),inSameDayAs:date) }
+                        let chosen = selection == i
+                        Button {
+                            withAnimation(reduced ? nil : .spring(duration:0.33,bounce:0.23)) { selection = chosen ? nil : i }
+                        } label: {
+                            VStack(spacing:6) {
+                                Text(date.formatted(.dateTime.weekday(.abbreviated))).font(.caption2.weight(.medium))
+                                Text(date.formatted(.dateTime.day())).font(.system(.headline,design:.rounded))
+                                Circle().fill(due ? (chosen ? Color.paper : Color.spent) : Color.clear).frame(width:6,height:6)
+                            }.foregroundStyle(chosen ? Color.paper : i == 0 ? Color.sea : Color.primary)
+                            .frame(minWidth:46,minHeight:76).background(chosen ? Color.sea : Color.panel,in:.capsule)
+                        }.buttonStyle(Touch()).accessibilityLabel(date.formatted(date:.complete,time:.omitted))
+                            .accessibilityValue(due ? "Payment due" : "Nothing due")
+                    }
+                }
+            }.scrollIndicators(.hidden)
+        }
+    }
     private func planRow(_ d: PlanDraft, value: Decimal, due: Date?, caption: String) -> some View {
         Button { form = d } label: {
             HStack(spacing: 12) {
@@ -166,7 +260,7 @@ struct Plans: View {
                 } else { Medallion(icon: d.active ? "repeat" : "pause.fill", color: d.active ? .orange : .gray) }
                 MoneyLine(title: d.name, caption: (d.active ? caption : "Paused") + " · " + (store.wallet(d.wallet)?.name ?? ""), value: value)
             }.frame(minHeight: 48).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }.buttonStyle(Touch())
         .swipeActions(edge: .trailing) {
             Button(d.active ? "Pause" : "Resume", systemImage: d.active ? "pause" : "play") {
                 var updated = d; updated.active.toggle()
@@ -202,7 +296,7 @@ struct Categories: View {
                     }
                 }
             }
-        }.navigationTitle("Categories")
+        }.backdrop().navigationTitle("Categories")
             .toolbar { Button("New category", systemImage: "plus") { label = LabelDraft(type: .expense, symbol: "tag.fill") } }
             .sheet(item: $label) { LabelEditor(initial: $0) }
     }
@@ -222,7 +316,9 @@ struct ArchiveFile: FileDocument {
 struct Preferences: View {
     @EnvironmentObject private var store: BudgetifyStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("theme") private var theme = "System"
+    @AppStorage("theme") private var theme = "Dark"
+    @AppStorage("seascape") private var seascape = false
+    @AppStorage("stillSky") private var still = false
     @AppStorage("conceal") private var hidden = false
     @State private var document: ArchiveFile?
     @State private var exporting = false
@@ -237,6 +333,22 @@ struct Preferences: View {
                 NavigationLink { Categories() } label: { Label("Categories", systemImage: "tag") }
             }
             Section {
+                HStack(spacing:12) {
+                    ForEach([false,true],id:\.self) { sea in
+                        Button { seascape = sea } label: {
+                            ZStack(alignment:.bottomLeading) {
+                                Scenery(coast:sea,live:false)
+                                HStack {
+                                    Text(sea ? "Coast" : "Summit").font(.caption.bold())
+                                    Spacer()
+                                    if sea == seascape { Image(systemName:"checkmark.circle.fill") }
+                                }.foregroundStyle(.white).padding(9).background(.black.opacity(0.27))
+                            }.frame(height:124).clipShape(.rect(cornerRadius:16))
+                                .overlay { RoundedRectangle(cornerRadius:16).strokeBorder(sea == seascape ? Color.sea : .clear,lineWidth:2) }
+                        }.buttonStyle(Touch()).accessibilityAddTraits(sea == seascape ? .isSelected : [])
+                    }
+                }.sensoryFeedback(.selection,trigger:seascape)
+                Toggle("Still landscape",isOn:$still)
                 Picker("Appearance", selection: $theme) { ForEach(["System", "Light", "Dark"], id: \.self) { Text($0) } }
                 Toggle("Hide amounts", isOn: $hidden)
             } footer: { Text("Hides amounts in overviews. Editors, Shortcuts and exported files still show values.") }
@@ -251,7 +363,7 @@ struct Preferences: View {
                 Text("Your ledger stays on this device. Store the unencrypted JSON backup somewhere private before changing installations.")
             }
         }
-        .navigationTitle("Settings")
+        .backdrop().navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "Budgetify-\(Date.now.ISO8601Format().prefix(10))") { result in
