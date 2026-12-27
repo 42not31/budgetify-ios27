@@ -1,6 +1,23 @@
 #!/bin/bash
 set -euo pipefail
 mkdir -p output
+# Asset compilation can succeed on damaged PNGs. Validate every chunk first.
+python3 - <<'PY'
+from pathlib import Path
+import struct, zlib
+data = Path('Budgetify/Assets.xcassets/AppIcon.appiconset/Icon.png').read_bytes()
+assert data[:8] == b'\x89PNG\r\n\x1a\n'
+pos = 8
+while pos < len(data):
+    length, kind = struct.unpack_from('>I4s', data, pos)
+    end = pos + 8 + length
+    assert zlib.crc32(data[pos+4:end]) == struct.unpack_from('>I', data, end)[0], kind
+    if kind == b'IHDR':
+        assert struct.unpack_from('>II', data, pos+8) == (1024, 1024)
+    pos = end + 4
+assert pos == len(data) and kind == b'IEND'
+print("App icon verified")
+PY
 xcodebuild -version
 xcrun --sdk iphoneos --show-sdk-version
 xcrun swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-macosx15.0" Budgetify/Models.swift Budgetify/BudgetifyStore.swift Checks/LedgerTests.swift -o output/ledger-tests

@@ -25,7 +25,17 @@ def run(device):
         os.kill(pid, 0)
         sim("io", udid, "screenshot", f"output/preview/{screen}.png")
     print(sim("bootstatus", udid, "-b", timeout=300)[-600:])
-    sim("install", udid, app, timeout=110)
+    time.sleep(10)
+    try:
+        sim("install", udid, app, timeout=150)
+    except subprocess.TimeoutExpired:
+        if os.environ.get("GITHUB_ACTIONS") != "true":
+            raise
+        print("First simulator install timed out. Retrying on the same disposable runner.")
+        sim("shutdown", udid, timeout=100)
+        sim("bootstatus", udid, "-b", timeout=200)
+        time.sleep(10)
+        sim("install", udid, app, timeout=150)
     print(sim("get_app_container", udid, bundle))
     shot("Fresh")
     shot("Wallet", "-previewData")
