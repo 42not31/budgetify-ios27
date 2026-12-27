@@ -1,18 +1,19 @@
-# iPhone design review
+# Design review for Budgetify 3
 
-Reviewed 27 December 2026. The primary device is an iPhone 13 on iOS 27.0.1. The goal is to read available funds and record an expense in one short visit, with optional details kept below the most common controls.
+The home view uses a full-width landscape. It keeps balance, account name and actions in a stable location while the artwork changes with the selected account. The two original illustrations and icon ship inside the app.
 
-## Decisions and evidence
+| Interaction | What to look for |
+| --- | --- |
+| Swipe the balance | The selected account, balance, pager, daily totals and recent activity update together. The same selection is available in Insights. The account menu is an alternative to swiping. |
+| Record an expense | The number changes with each key press. Category selection moves between symbols. The confirmation appears after the write succeeds. The keypad is accessible without a text keyboard. |
+| Explore activity | Filters highlight the active selection. Search includes titles, notes, accounts and categories. Hold an entry for edit, repeat and pending actions. |
+| Check spending | The category ring highlights a segment. The center shows the amount and share. Text rows remain available below the chart. The daily view supports scrubbing. |
+| Plan ahead | Colored dots identify due dates. A day selection also changes the list of payments. The commitments panel expands to show the forecast calculation. |
+| Adjust motion | Reduce Motion disables the custom entry movement, numeric transitions, zoom, scenery animation and most spring transitions. Still landscape separately pauses the stars and water. System controls retain platform behavior. |
+| Check privacy | The eye obscures overview values and removes charts. The app puts a cover over the ledger when it enters the background. Neither feature locks the app. |
 
-| Area | Decision and reason | How to verify |
-| --- | --- | --- |
-| Navigation | Wallet, Activity and Plans are stable destinations. Tapping the balance opens the accounts list. A standard sheet handles one edit. [Apple HIG for iOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-ios) and [tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars) informed the placement. | Use the native back gesture, tap the balance and dismiss a sheet. |
-| Material | Liquid Glass appears on navigation and actions, including three buttons over a custom banknote pattern. The ledger uses grouped system backgrounds. [Apple materials guidance](https://developer.apple.com/design/human-interface-guidelines/materials) and [SwiftUI glass APIs](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views). | Scroll behind each bar in light and dark appearance. Check Increase Contrast and Reduce Transparency on hardware. |
-| Motion | Opening accounts can zoom from the balance. A posted transaction updates numeric text. The Reduce Motion path omits custom zoom and numeric animation. | Toggle Reduce Motion and repeat a transfer. |
-| Accessibility | Typography uses system styles. Amounts move under labels at accessibility sizes, labels supplement symbols, and income and expenses have signed amounts. [Apple accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility). | Read the transaction list with VoiceOver, set a large text size and repeat the new-income flow. |
-| Data and recovery | The application fails visibly if persistence cannot open. Edits commit together. Deletion of used accounts and categories is blocked. Transaction deletion can be undone before the next edit. Backups are checked before replacement. | Import a broken transfer pair, try deleting a used category and verify no rows are lost. |
-| Platform | A SwiftUI App and WindowGroup own the scene lifecycle. The app uses iPhone device family 1 and the iOS 27.0 minimum for the patch release. [Apple SwiftUI life cycle](https://developer.apple.com/documentation/swiftui/migrating-to-the-swiftui-life-cycle), [Xcode requirements](https://developer.apple.com/xcode/system-requirements/). | Inspect the device Info.plist, binary and simulator launch. |
+## Design references
 
-## Review limits
-
-Source inspection and simulated states do not establish physical performance, VoiceOver reading order, or the behavior of launcher-specific storage and intent discovery. No third-party runtime framework is embedded. The production app starts with one zero-balance account, default groups and categories and no financial records.
+- [Apple HIG on motion](https://developer.apple.com/design/human-interface-guidelines/motion), [materials](https://developer.apple.com/design/human-interface-guidelines/materials), [accessibility](https://developer.apple.com/design/human-interface-guidelines/accessibility) and [tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars) informed placement, selection feedback and motion alternatives.
+- [Walleto](https://dribbble.com/shots/26996824-Walleto-Mobile-Finance-App) and [Nomi](https://dribbble.com/shots/27288615-Nomi-Expense-Tracker-App) on Dribbble informed the glanceable balance, action hierarchy and category breakdown. [Dime](https://apps.apple.com/in/app/dime-budget-expense-tracker/id1635280255) informed the short entry flow. No screenshots or design assets from these products ship in Budgetify.
+- [SwiftUI Liquid Glass](https://developer.apple.com/documentation/swiftui/applying-liquid-glass-to-custom-views) informs the glass controls. Data uses opaque backgrounds and labeled amounts.
