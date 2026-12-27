@@ -15,6 +15,8 @@ struct LedgerTests {
         precondition(s.transactions.isEmpty && s.grandTotal == 0)
         let parsed = try MoneyFormatter.parse("₹1,23,456.08")
         precondition(parsed == Decimal(string: "123456.08")!)
+        precondition(MoneyFormatter.string(Decimal(string: "643.5")!) == "₹643.50")
+        precondition(MoneyFormatter.string(-185) == "−₹185")
         for invalid in ["1.002","1,2","0","-20","900x","12.3.45"] { rejects { _ = try MoneyFormatter.parse(invalid) } }
         try s.saveLabel(id: family, name: "Custom", type: nil, symbol: "folder", color: "00AA88")
         try s.saveWallet(id: nil, name: "Card", opening: 100, kind: .card, group: family, color: "2277FF")

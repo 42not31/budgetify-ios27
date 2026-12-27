@@ -12,7 +12,9 @@ enum MoneyFormatter {
     static let india = Locale(identifier: "en_IN")
 
     static func string(_ amount: Decimal) -> String {
-        let digits = abs(amount).formatted(.number.locale(india).precision(.fractionLength(0...2)))
+        let value = abs(rounded(amount))
+        let places = NSDecimalNumber(decimal: value).stringValue.contains(".") ? 2 : 0
+        let digits = value.formatted(.number.locale(india).precision(.fractionLength(places)))
         return (amount < 0 ? "−₹" : "₹") + digits
     }
 

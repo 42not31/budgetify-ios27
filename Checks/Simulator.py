@@ -29,6 +29,7 @@ def run(device):
     print(sim("get_app_container", udid, bundle))
     shot("Fresh")
     shot("Wallet", "-previewData")
+    shot("Breakdown", "-previewData", "-review")
     shot("Activity", "-previewData", "-activity")
     shot("Expense", "-previewData", "-expense")
     sim("ui", udid, "appearance", "dark")

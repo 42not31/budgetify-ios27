@@ -107,7 +107,7 @@ struct Plans: View {
                         HStack {
                             Label("Scheduled", systemImage: "circle.fill").foregroundStyle(Color.sea)
                             Spacer()
-                            Label("Fixed", systemImage: "square.fill").foregroundStyle(.secondary)
+                            Label("Fixed", systemImage: "square.fill").foregroundStyle(share < 1 ? Color.orange : Color.secondary)
                         }.font(.caption)
                     }
                 }.padding(.vertical, 8)

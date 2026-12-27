@@ -179,15 +179,15 @@ struct MonthSnapshot: View {
             HStack {
                 Text(Date.now.formatted(.dateTime.month(.wide))).font(.headline)
                 Spacer()
-                Text("Breakdown").font(.subheadline)
-                Image(systemName: "chevron.right").font(.caption.bold())
-            }.foregroundStyle(.secondary)
+                if !size.isAccessibilitySize { Text("Breakdown").font(.subheadline).foregroundStyle(.secondary) }
+                Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+            }
             let layout = size.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
             layout {
                 metric("Income", "arrow.down.left.circle.fill", .sea, store.monthIncome)
                 metric("Spending", "arrow.up.right.circle.fill", .orange, store.monthExpense)
             }
-            if !hidden { SpendChart(date: .now, rows: store.month(.now), compact: true).frame(height: 46) }
+            if !hidden && store.monthExpense > 0 { SpendChart(date: .now, rows: store.month(.now), compact: true).frame(height: 46) }
         }.blockSurface().contentShape(Rectangle())
     }
 
@@ -219,26 +219,42 @@ struct SpendChart: View {
     var body: some View {
         let data = sums
         let high = max(1, NSDecimalNumber(decimal: data.max() ?? 0).doubleValue)
-        VStack(alignment: .leading) {
-            if !compact {
+        if compact {
+            HStack(alignment: .bottom, spacing: 3) {
+                ForEach(data.indices, id: \.self) { i in
+                    let amount = NSDecimalNumber(decimal: data[i]).doubleValue
+                    Capsule()
+                        .fill(amount > 0 ? Color.sea : Color.secondary.opacity(0.28))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: amount > 0 ? max(4, 46 * CGFloat(amount / high)) : 3)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .animation(reduced ? nil : .smooth(duration: 0.32), value: data)
+            .accessibilityHidden(true)
+        } else {
+            VStack(alignment: .leading) {
                 if let selected, data.indices.contains(selected - 1) {
                     HStack { Text("Day \(selected)"); Amount(data[selected - 1]) }.font(.subheadline.bold())
                 } else { Text("Daily spending").font(.subheadline.bold()) }
-            }
-            let plot = Chart(data.indices, id: \.self) { i in
-                let total = NSDecimalNumber(decimal: data[i]).doubleValue
-                BarMark(x: .value("Day", i + 1), y: .value("Spent", compact ? max(high * 0.035, total) : total), width: .ratio(0.72))
-                    .cornerRadius(3)
-                    .foregroundStyle(total == 0 ? Color.secondary.opacity(0.23) : (selected == i + 1 ? Color.orange : Color.sea))
-                    .accessibilityLabel("Day \(i + 1)")
-                    .accessibilityValue(MoneyFormatter.string(data[i]))
-            }.chartYScale(domain: 0...high).chartYAxis(.hidden)
-                .chartXScale(domain: 0.5...(Double(data.count) + 0.5))
+                Chart(data.indices, id: \.self) { i in
+                    let total = NSDecimalNumber(decimal: data[i]).doubleValue
+                    BarMark(x: .value("Day", i + 1), y: .value("Spent", total), width: .fixed(6))
+                        .cornerRadius(3)
+                        .foregroundStyle(selected == i + 1 ? Color.orange : Color.sea)
+                        .accessibilityLabel("Day \(i + 1)")
+                        .accessibilityValue(MoneyFormatter.string(data[i]))
+                }
+                .chartYScale(domain: 0...high)
+                .chartYAxis(.hidden)
+                .chartXScale(domain: 0...(data.count + 1))
+                .chartXAxis { AxisMarks(values: [1, 7, 14, 21, data.count]) }
+                .chartXSelection(value: $selected)
+                .frame(height: 146)
                 .animation(reduced ? nil : .smooth(duration: 0.32), value: data)
-            if compact { plot.chartXAxis(.hidden).allowsHitTesting(false) }
-            else { plot.chartXSelection(value: $selected).frame(height: 146) }
+            }
+            .onChange(of: date) { _, _ in selected = nil }
         }
-        .onChange(of: date) { _, _ in selected = nil }
     }
 }
 

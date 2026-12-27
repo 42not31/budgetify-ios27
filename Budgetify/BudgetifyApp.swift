@@ -11,7 +11,15 @@ struct BudgetifyApp: App {
         WindowGroup {
             Group {
                 if let store {
+                    #if targetEnvironment(simulator) && DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-review") {
+                        NavigationStack { MonthReview() }.environmentObject(store)
+                    } else {
+                        ContentView().environmentObject(store)
+                    }
+                    #else
                     ContentView().environmentObject(store)
+                    #endif
                 } else if failed {
                     ContentUnavailableView {
                         Label("Couldn’t open your wallet", systemImage: "lock.fill")
