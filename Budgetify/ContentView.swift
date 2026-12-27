@@ -34,7 +34,20 @@ struct ContentView: View {
                 NavigationStack { Plans() }
             }
         }
-        .tint(.sea)
+        .safeAreaInset(edge: .bottom) {
+            if store.canUndo {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 12) {
+                        Button("Undo Delete", systemImage: "arrow.uturn.backward") {
+                            store.attempt { try store.undo() }
+                        }.buttonStyle(.glassProminent)
+                        Button("Dismiss", systemImage: "xmark") { store.dismissUndo() }
+                            .labelStyle(.iconOnly).buttonStyle(.glass)
+                    }.controlSize(.large).padding(.vertical, 4)
+                }
+            }
+        }
+        .tint(Color.sea)
         .tabBarMinimizeBehavior(.onScrollDown)
         .sheet(item: $entry) { item in EntryEditor(initial: item) }
         .sheet(isPresented: $showSettings) { NavigationStack { Preferences() } }
@@ -58,7 +71,7 @@ struct ContentView: View {
         .overlay {
             if phase == .background {
                 Color(.systemBackground).ignoresSafeArea().overlay {
-                    Image(systemName: "wallet.pass.fill").font(.largeTitle).foregroundStyle(.sea)
+                    Image(systemName: "wallet.pass.fill").font(.largeTitle).foregroundStyle(Color.sea)
                 }
             }
         }
@@ -124,7 +137,8 @@ struct Home: View {
                         }.buttonStyle(.plain)
                     }
                 }
-                if !store.history.isEmpty {
+                let recent = Array(store.history.prefix(5))
+                if !recent.isEmpty {
                     VStack(spacing: 9) {
                         HStack {
                             Text("Recent activity").font(.title3.bold())
@@ -132,8 +146,8 @@ struct Home: View {
                             Button("See All") { page = .activity }.frame(minHeight: 44)
                         }
                         VStack(spacing: 0) {
-                            ForEach(Array(store.history.prefix(5))) { row in
-                                if row.id != store.history.first?.id { Divider().padding(.leading, 52) }
+                            ForEach(recent) { row in
+                                if row.id != recent.first?.id { Divider().padding(.leading, 52) }
                                 RowButton(row: row, draft: $draft).padding(.vertical, 9)
                             }
                         }.padding(.vertical, -8).blockSurface()
@@ -213,7 +227,7 @@ struct SpendChart: View {
             }
             let plot = Chart(data.indices, id: \.self) { i in
                 let total = NSDecimalNumber(decimal: data[i]).doubleValue
-                BarMark(x: .value("Day", i + 1), y: .value("Spent", max(high * 0.035, total)), width: .ratio(0.72))
+                BarMark(x: .value("Day", i + 1), y: .value("Spent", compact ? max(high * 0.035, total) : total), width: .ratio(0.72))
                     .cornerRadius(3)
                     .foregroundStyle(total == 0 ? Color.secondary.opacity(0.23) : (selected == i + 1 ? Color.orange : Color.sea))
                     .accessibilityLabel("Day \(i + 1)")
@@ -264,7 +278,7 @@ struct MonthReview: View {
                     } label: {
                         HStack {
                             Medallion(icon: cat?.symbol ?? "tag.fill", color: Color(tone: cat?.colorHex ?? "009799"))
-                            MoneyLine(title: cat?.name ?? "Other", caption: hidden ? "" : (items.total / max(1, cost.total)).formatted(.percent.precision(.fractionLength(0))), value: items.total)
+                            MoneyLine(title: cat?.name ?? "Other", caption: hidden ? "" : (items.total / cost.total).formatted(.percent.precision(.fractionLength(0))), value: items.total)
                         }
                     }
                 }
@@ -326,7 +340,7 @@ struct RowButton: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint("Edit entry")
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
-            if pending { Button("Received", systemImage: "checkmark") { store.attempt { try store.receive(row) } }.tint(.sea) }
+            if pending { Button("Received", systemImage: "checkmark") { store.attempt { try store.receive(row) } }.tint(Color.sea) }
             Button("Edit", systemImage: "pencil") { draft = store.draft(row) }.tint(.blue)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -383,7 +397,7 @@ struct Activity: View {
     private func reset() { filter = .all; period = .all; wallet = nil; category = nil; search = "" }
 
     var body: some View {
-        let rows = store.history.filter(matches)
+        let rows = store.history.filter { matches($0) }
         let days = Dictionary(grouping: rows) { Calendar.current.startOfDay(for: $0.createdAt) }
         List {
             if restricted {

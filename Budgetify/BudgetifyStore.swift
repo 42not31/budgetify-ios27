@@ -239,6 +239,7 @@ final class BudgetifyStore: ObservableObject {
     func month(_ date: Date) -> [BudgetTransaction] {
         posted.filter { Calendar.current.isDate($0.createdAt, equalTo: date, toGranularity: .month) }
     }
+    var monthNet: Decimal { monthIncome - monthExpense }
     var monthIncome: Decimal { month(.now).filter { $0.type == .income }.total }
     var monthExpense: Decimal { month(.now).filter { $0.type == .expense }.total }
     var todayExpense: Decimal { posted.filter { $0.type == .expense && Calendar.current.isDateInToday($0.createdAt) }.total }
@@ -337,6 +338,7 @@ final class BudgetifyStore: ObservableObject {
         try commit(undo: rows.map(TransactionDTO.init(row:))) { rows.forEach { db.delete($0) } }
     }
     var canUndo: Bool { !undoRows.isEmpty }
+    func dismissUndo() { undoRows = []; revision += 1 }
     func undo() throws {
         let rows = undoRows
         try commit { rows.forEach { db.insert($0.model) } }

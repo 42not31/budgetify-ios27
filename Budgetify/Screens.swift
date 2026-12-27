@@ -105,7 +105,7 @@ struct Plans: View {
                             }
                         }.frame(height: 9).accessibilityHidden(true)
                         HStack {
-                            Label("Scheduled", systemImage: "circle.fill").foregroundStyle(.sea)
+                            Label("Scheduled", systemImage: "circle.fill").foregroundStyle(Color.sea)
                             Spacer()
                             Label("Fixed", systemImage: "square.fill").foregroundStyle(.secondary)
                         }.font(.caption)
@@ -160,7 +160,7 @@ struct Plans: View {
             HStack(spacing: 12) {
                 if let due, d.active {
                     VStack(spacing: 0) {
-                        Text(due.formatted(.dateTime.month(.abbreviated)).uppercased()).font(.caption2.bold()).foregroundStyle(.sea)
+                        Text(due.formatted(.dateTime.month(.abbreviated)).uppercased()).font(.caption2.bold()).foregroundStyle(Color.sea)
                         Text(due.formatted(.dateTime.day())).font(.title3.bold())
                     }.frame(minWidth: 42)
                 } else { Medallion(icon: d.active ? "repeat" : "pause.fill", color: d.active ? .orange : .gray) }
@@ -246,7 +246,7 @@ struct Preferences: View {
                     catch { problem = error.localizedDescription }
                 }
                 Button("Import Backup", systemImage: "square.and.arrow.down") { importing = true }
-                if imported { Label("Backup imported", systemImage: "checkmark.circle").foregroundStyle(.sea) }
+                if imported { Label("Backup imported", systemImage: "checkmark.circle").foregroundStyle(Color.sea) }
             } footer: {
                 Text("Your ledger stays on this device. Store the unencrypted JSON backup somewhere private before changing installations.")
             }
@@ -254,7 +254,7 @@ struct Preferences: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-        .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "Budgetify-\(Date.now.formatted(.iso8601))") { result in
+        .fileExporter(isPresented: $exporting, document: document, contentType: .json, defaultFilename: "Budgetify-\(Date.now.ISO8601Format().prefix(10))") { result in
             if case let .failure(error) = result { problem = error.localizedDescription }
             document = nil
         }
