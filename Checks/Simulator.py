@@ -2,7 +2,7 @@
 import json, os, re, shlex, subprocess, time
 from pathlib import Path
 
-def sim(*args, timeout=70):
+def sim(*args, timeout=110):
     argv = ["xcrun", "simctl", *args]
     print(shlex.join(argv), flush=True)
     result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
@@ -21,9 +21,14 @@ def run(device):
         result = sim("launch", "--terminate-running-process", udid, bundle, *args)
         print(result)
         pid = int(re.search(r": (\d+)", result).group(1))
-        time.sleep(10 if screen in ("Fresh","Wallet","Expense") else 7)
+        time.sleep(15 if screen in ("Large","Breakdown") else 10)
         os.kill(pid, 0)
-        sim("io", udid, "screenshot", f"output/preview/{screen}.png")
+        filename = Path("output/preview") / (screen + ".png")
+        sim("io", udid, "screenshot", str(filename))
+        if filename.stat().st_size < 100000:
+            time.sleep(12)
+            os.kill(pid,0)
+            sim("io", udid, "screenshot", str(filename))
     print(sim("bootstatus", udid, "-b", timeout=300)[-600:])
     time.sleep(10)
     try:
@@ -45,6 +50,30 @@ def run(device):
     sim("ui", udid, "appearance", "dark")
     shot("Account","-previewData","-account")
     shot("Plans", "-previewData", "-plans")
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        # This is a disposable iOS simulator running only the in-memory sample.
+        import signal
+        documents = Path(sim("get_app_container", udid, bundle, "data").strip()) / "Documents"
+        done, entry = documents / "tour-complete.txt", documents / "tour-entry.txt"
+        documents.mkdir(exist_ok=True)
+        for marker in (done, entry):
+            marker.unlink(missing_ok=True)
+        sim("launch", "--terminate-running-process", udid, bundle, "-previewData", "-tour")
+        video = subprocess.Popen(["xcrun", "simctl", "io", udid, "recordVideo", "--codec=h264", "output/preview/Walkthrough.mp4"])
+        try:
+            for i in range(90):
+                time.sleep(1)
+                if done.exists():
+                    break
+        finally:
+            if video.poll() is None:
+                video.send_signal(signal.SIGINT)
+                try:
+                    video.wait(timeout=40)
+                except subprocess.TimeoutExpired:
+                    video.terminate()
+        assert done.exists() and entry.exists(), "The wallet flow did not finish."
+        print("Motion walkthrough passed", entry.read_text(), flush=True)
     shot("Light", "-previewData","-light")
     sim("ui", udid, "content_size", "accessibility-extra-large")
     shot("Large", "-previewData")

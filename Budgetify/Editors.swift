@@ -147,13 +147,11 @@ struct EntryEditor: View {
                     if more {
                         extra.transition(reduced ? .identity : .move(edge:.top).combined(with:.opacity))
                     }
-                    if !typing {
-                        keypad(keyHeight).enter(2)
-                    }
                     if let key = d.editing,store.transactions.first(where: { $0.id == key })?.status == .pending {
                         Button("Mark received today",systemImage:"checkmark.circle") { d.pending = false; d.date = .now; save() }
                             .font(.headline).frame(minHeight:44)
                     }
+                    if !typing { keypad(keyHeight).enter(2) }
                 }.padding(.horizontal,18).padding(.top,21).padding(.bottom,10)
             }
             .scrollDismissesKeyboard(.interactively)
@@ -166,7 +164,7 @@ struct EntryEditor: View {
                             Image(systemName:ready ? "checkmark.circle.fill" : d.mode.icon)
                                 .contentTransition(.symbolEffect(.replace))
                             Text(title)
-                        }.font(.headline).frame(maxWidth:.infinity,minHeight:39)
+                        }.font(.headline).foregroundStyle(Color.paper).frame(maxWidth:.infinity,minHeight:39)
                     }.buttonStyle(.glassProminent).controlSize(.large)
                         .tint(accent).disabled(!ready).padding(.horizontal,18).padding(.vertical,8)
                         .background(Color.paper)
@@ -186,6 +184,27 @@ struct EntryEditor: View {
             target()
         }
         .issue($failure)
+        #if targetEnvironment(simulator) && DEBUG
+        .task {
+            let args = ProcessInfo.processInfo.arguments
+            guard args.contains("-tour") && args.contains("-previewData") else { return }
+            let initial = store.grandTotal
+            try? await Task.sleep(for:.milliseconds(900))
+            for key in ["2","5","0"] {
+                keyPress(key)
+                try? await Task.sleep(for:.milliseconds(290))
+            }
+            withAnimation(.snappy) { d.category = options.first?.id }
+            try? await Task.sleep(for:.milliseconds(530))
+            withAnimation(.snappy) { d.category = options.first { $0.name == "Transport" }?.id }
+            d.name = "Cab ride"
+            try? await Task.sleep(for:.milliseconds(1200))
+            save()
+            precondition(store.grandTotal == initial - 250 && d.amount == "250")
+            let result = URL.documentsDirectory.appending(path:"tour-entry.txt")
+            try? "₹250 expense passed".write(to:result,atomically:true,encoding:.utf8)
+        }
+        #endif
         .sheet(item:$account,onDismiss:target) { AccountEditor(initial:$0) }
     }
 

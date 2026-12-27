@@ -80,6 +80,27 @@ struct ContentView: View {
                 if args.contains("-review") { page = .insights }
                 if args.contains("-account") { accountID = store.wallets.first?.id }
                 if args.contains("-expense") { entry = EntryDraft(amount:"185",name:"Coffee",category:store.categories.first?.id) }
+                if args.contains("-tour") && args.contains("-previewData") {
+                    Task { @MainActor in
+                        try? await Task.sleep(for:.seconds(4))
+                        withAnimation(.smooth(duration:0.5)) { accountID = store.wallets.first?.id }
+                        try? await Task.sleep(for:.milliseconds(1850))
+                        withAnimation(.smooth(duration:0.5)) { accountID = nil }
+                        try? await Task.sleep(for:.milliseconds(1600))
+                        entry = EntryDraft()
+                        try? await Task.sleep(for:.seconds(7))
+                        page = .activity
+                        try? await Task.sleep(for:.milliseconds(1400))
+                        page = .insights
+                        try? await Task.sleep(for:.seconds(4))
+                        page = .plans
+                        try? await Task.sleep(for:.seconds(3))
+                        page = .wallet
+                        try? await Task.sleep(for:.seconds(1))
+                        let done = URL.documentsDirectory.appending(path:"tour-complete.txt")
+                        try? "Completed".write(to:done,atomically:true,encoding:.utf8)
+                    }
+                }
                 firstVisit = false
             }
             #endif
@@ -104,6 +125,7 @@ struct Home: View {
     @Environment(\.dynamicTypeSize) private var size
     @AppStorage("conceal") private var hidden = false
     @AppStorage("seascape") private var seascape = false
+    @Environment(\.colorScheme) private var scheme
     @Namespace private var origin
     private var selected: Wallet? { store.wallet(focus) }
     private var fresh: Bool { store.transactions.isEmpty && store.wallets.count == 1 && store.grandTotal == 0 }
@@ -118,8 +140,12 @@ struct Home: View {
             let top = max(12, g.safeAreaInsets.top)
             ScrollView {
                 VStack(spacing:0) {
-                    header(top:top)
-                        .frame(height:top + (size.isAccessibilitySize ? 424 : 338))
+                    let cap = scheme == .dark ? top : 11
+                    header(top:cap)
+                        .frame(height:cap + (size.isAccessibilitySize ? 430 : 338))
+                        .clipShape(.rect(cornerRadius:scheme == .dark ? 0 : 30))
+                        .padding(.horizontal,scheme == .dark ? 0 : 9)
+                        .padding(.top,scheme == .dark ? 0 : top + 3)
                     VStack(alignment:.leading,spacing:20) {
                         if fresh, let first = store.wallets.first {
                             start(first).enter(1)
@@ -218,7 +244,7 @@ struct Home: View {
                     }
                     heroAction("Accounts","rectangle.stack") { browse = true }
                         .matchedTransitionSource(id:"accounts",in:origin)
-                }.padding(.horizontal,12).padding(.bottom,19)
+                }.dynamicTypeSize(...DynamicTypeSize.xxLarge).padding(.horizontal,12).padding(.bottom,19)
             }
         }
         .foregroundStyle(.white).environment(\.colorScheme,.dark)
@@ -285,7 +311,7 @@ struct Home: View {
                         }.frame(maxWidth:.infinity,alignment:.leading).padding(15)
                             .background(LinearGradient(colors:[color.opacity(0.13),color.opacity(0.035)],startPoint:.topLeading,endPoint:.bottomTrailing),in:.rect(cornerRadius:22))
                             .surface(22)
-                    }.buttonStyle(Touch())
+                    }.buttonStyle(Touch(scale:0.93))
                 }
             }
         }
@@ -446,7 +472,7 @@ struct MonthReview: View {
                                 }.frame(minHeight:48).contentShape(Rectangle())
                             }.buttonStyle(Touch()).opacity(selected == nil || selected?.id == item.id ? 1 : 0.55)
                         }
-                    }.enter(2)
+                    }
                 }
                 Text("Totals exclude transfers and pending income.").font(.footnote).foregroundStyle(.secondary)
             }.padding(.horizontal,20).padding(.bottom,30)
@@ -463,6 +489,16 @@ struct MonthReview: View {
         }
         .onChange(of:scope) { _,_ in reset() }
         .onChange(of:index) { _,_ in reset() }
+        #if targetEnvironment(simulator) && DEBUG
+        .task {
+            if ProcessInfo.processInfo.arguments.contains("-tour") {
+                try? await Task.sleep(for:.milliseconds(1200))
+                angle = 1
+                try? await Task.sleep(for:.milliseconds(1200))
+                withAnimation(.snappy) { index = 1 }
+            }
+        }
+        #endif
         .sensoryFeedback(.selection,trigger:selected?.id)
         .sensoryFeedback(.selection,trigger:day)
     }
@@ -487,21 +523,21 @@ struct MonthReview: View {
                 .accessibilityLabel(item.name).accessibilityValue(MoneyFormatter.string(item.total))
         }.chartLegend(.hidden)
             .chartAngleSelection(value:$angle)
-            .frame(width:240,height:240)
+            .frame(width:248,height:248)
             .rotationEffect(.degrees(animated || reduced ? 0 : -55))
-            .scaleEffect(animated || reduced ? 1 : 0.79)
+            .scaleEffect(animated || reduced ? 1 : 0.94)
             .animation(reduced ? nil : .spring(duration:0.34,bounce:0.18),value:selected?.id)
             .animation(reduced ? nil : .spring(duration:0.63,bounce:0.16),value:animated)
             .overlay {
                 VStack(spacing:5) {
                     Text(selected?.name ?? "Total spent").font(.subheadline.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
-                    Amount(selected?.total ?? costs.total).font(.system(size:28,weight:.bold,design:.rounded))
+                    Amount(selected?.total ?? costs.total).font(.system(size:25,weight:.bold,design:.rounded))
                     if let selected {
                         Text((selected.total/costs.total).formatted(.percent.precision(.fractionLength(0)))).font(.subheadline.bold()).foregroundStyle(selected.color)
                     } else {
                         Text("\(costs.count) entries").font(.caption).foregroundStyle(.secondary)
                     }
-                }.frame(width:155).allowsHitTesting(false)
+                }.frame(width:142).allowsHitTesting(false)
             }
             .onAppear { animated = true }
     }
@@ -537,7 +573,7 @@ struct CategoryDetail: View {
     var body: some View {
         List(store.month(month).filter { $0.categoryID == category && $0.type == .expense && (account == nil || $0.walletID == account) }) { row in
             RowButton(row: row, draft: $draft)
-        }.navigationTitle(store.category(category)?.name ?? "Expenses")
+        }.backdrop().navigationTitle(store.category(category)?.name ?? "Expenses")
             .sheet(item: $draft) { EntryEditor(initial: $0) }
     }
 }
@@ -550,7 +586,7 @@ struct PendingList: View {
         let waiting = store.transactions.filter { $0.status == .pending && (account == nil || $0.walletID == account) }
         List(waiting) { row in
             RowButton(row: row, draft: $draft)
-        }.navigationTitle("Pending income")
+        }.backdrop().navigationTitle("Pending income")
             .overlay { if waiting.isEmpty { ContentUnavailableView("All caught up", systemImage: "checkmark.circle") } }
             .sheet(item: $draft) { EntryEditor(initial: $0) }
     }
@@ -690,7 +726,7 @@ struct Activity: View {
             }
         }
         .backdrop().navigationTitle("Activity")
-        .searchable(text: $search, prompt: "Transactions, accounts or notes")
+        .searchable(text: $search, placement:.navigationBarDrawer(displayMode:.always), prompt: "Transactions, accounts or notes")
         .toolbar {
             ToolbarItem(placement:.topBarLeading) { PrivacyButton() }
             ToolbarItem(placement: .topBarTrailing) {

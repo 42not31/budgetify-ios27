@@ -47,7 +47,7 @@ struct Arrival: ViewModifier {
     @State private var landed = false
     func body(content: Content) -> some View {
         content
-            .opacity(landed || reduced ? 1 : 0)
+            .opacity(landed || reduced ? 1 : 0.74)
             .offset(y: landed || reduced ? 0 : 15)
             .onAppear {
                 withAnimation(reduced ? nil : .spring(duration: 0.46, bounce: 0.14).delay(Double(min(5,step)) * 0.045)) {

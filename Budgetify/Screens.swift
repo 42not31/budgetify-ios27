@@ -108,7 +108,6 @@ struct Plans: View {
     @State private var entry: EntryDraft?
     @State private var open = false
     @State private var selection:Int?
-    @State private var picked = 0
     @AppStorage("conceal") private var concealed = false
     private var active:[RecurringPayment] { store.recurringPayments.filter(\.isActive) }
     private var days:[Date] {
@@ -175,6 +174,14 @@ struct Plans: View {
             }
             .sheet(item:$form) { PlanEditor(initial:$0) }
             .sheet(item:$entry) { EntryEditor(initial:$0) }
+            #if targetEnvironment(simulator) && DEBUG
+            .task {
+                if ProcessInfo.processInfo.arguments.contains("-tour") {
+                    try? await Task.sleep(for:.seconds(1))
+                    withAnimation(.spring(duration:0.4)) { open = true }
+                }
+            }
+            #endif
             .sensoryFeedback(.selection,trigger:selection)
             .onChange(of:store.revision) { _,_ in selection = nil }
     }
@@ -194,7 +201,7 @@ struct Plans: View {
                         .frame(width:42,height:42).background(.white.opacity(0.16),in:.circle)
                 }.contentShape(Rectangle())
             }.buttonStyle(Touch())
-            if !concealed && store.commitments > 0 {
+            if open && !concealed && store.commitments > 0 {
                 let share = min(1,max(0,NSDecimalNumber(decimal:scheduled/store.commitments).doubleValue))
                 GeometryReader { g in
                     Capsule().fill(Color(tone:"FFB18E")).overlay(alignment:.leading) {
@@ -204,8 +211,8 @@ struct Plans: View {
             }
             if open {
                 Group {
-                    LabeledContent("Scheduled") { Amount(scheduled) }
-                    LabeledContent("Other monthly costs") { Amount(store.commitments - scheduled) }
+                    LabeledContent { Amount(scheduled) } label: { Label("Scheduled",systemImage:"circle.fill").foregroundStyle(Color(tone:"82E9D6")) }
+                    LabeledContent { Amount(store.commitments - scheduled) } label: { Label("Other monthly costs",systemImage:"circle.fill").foregroundStyle(Color(tone:"FFB18E")) }
                     LabeledContent("Balance") { Amount(store.grandTotal) }
                     LabeledContent("Pending income") { Amount(store.pendingIncome,plus:true) }
                     Text("Estimate includes pending income and one full month of active plans, even if already paid. Daily and weekly costs use 365 days and 52 weeks per year.").font(.caption).foregroundStyle(.secondary)
@@ -216,7 +223,14 @@ struct Plans: View {
         }
         .foregroundStyle(.white).environment(\.colorScheme,.dark).padding(21)
         .background {
-            Scenery(coast:true,live:false).overlay(Color(tone:"071330").opacity(0.58))
+            GeometryReader { g in
+                let h = max(g.size.width,g.size.height)
+                Scenery(coast:true,live:false)
+                    .frame(width:g.size.width,height:h)
+                    .offset(y:(g.size.height-h)*0.62)
+                    .frame(width:g.size.width,height:g.size.height,alignment:.top)
+                    .overlay(LinearGradient(colors:[Color(tone:"06162F").opacity(0.91),Color(tone:"06162F").opacity(open ? 0.86 : 0.34)],startPoint:.leading,endPoint:.trailing))
+            }
         }.clipShape(.rect(cornerRadius:28))
         .sensoryFeedback(.selection,trigger:open)
     }
